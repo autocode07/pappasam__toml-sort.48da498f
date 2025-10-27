@@ -538,13 +538,12 @@ class TomlSort:
                 comments, item = self.aot_to_tomlsortitem(comments, key, value)
 
             elif isinstance(value, Item):
-                item = TomlSortItem(key, value, comments)
-                comments = []
-
-            else:
                 raise TypeError(
                     "Invalid TOML; " + str(type(value)) + " is not an Item."
                 )
+            else:
+                item = TomlSortItem(key, value, comments)
+                comments = []
 
             items.append(item)
 
