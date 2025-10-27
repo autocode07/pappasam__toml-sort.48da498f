@@ -184,9 +184,9 @@ class SortConfiguration:
 
 
 @dataclass
+@dataclass
 class FormattingConfiguration:
     """Configures how TomlSort formats its output."""
-
     spaces_before_inline_comment: int = 2
     spaces_indent_inline_array: int = 2
     trailing_comma_inline_array: bool = False
