@@ -361,14 +361,6 @@ class TomlSort:
             item.value = self.sort_item(item.value)
         return items
 
-    def key_sort_func(self, value: TomlSortItem) -> str:
-        """Sort function that looks at TomlSortItems keys, respecting the
-        configured value for ignore_case."""
-        key = value.key.key
-        if self.sort_config.ignore_case:
-            key = key.lower()
-        return key
-
     def array_sort_func(self, value: Tuple[_ArrayItemGroup, Any]) -> str:
         """Sort function that operates on the .value member of an
         ArrayItemGroup respects the class setting for ignore_case."""
@@ -606,28 +598,6 @@ class TomlSort:
         item = TomlSortItem(key, new_table, comments, children)
         comments = trailing_comments
         return comments, item
-
-    def toml_doc_sorted(self, original: TOMLDocument) -> TOMLDocument:
-        """Sort a TOMLDocument."""
-        sorted_document = TOMLDocument(parsed=True)
-
-        if self.comment_config.header:
-            self.write_header_comment(original.body[1:], sorted_document)
-
-        items, footer_comment = self.body_to_tomlsortitems(original.body)
-
-        for item in self.sorted_children_table(items):
-            attach_comments(item, sorted_document)
-            sorted_document.add(
-                item.key, self.toml_elements_sorted(item, sorted_document)
-            )
-
-        if self.comment_config.footer and footer_comment:
-            sorted_document.add(Whitespace("\n"))
-            for comment in footer_comment:
-                sorted_document.add(comment)
-
-        return sorted_document
 
     def sorted(self) -> str:
         """Sort a TOML string."""
