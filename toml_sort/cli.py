@@ -123,170 +123,148 @@ def load_config_file() -> Dict[str, Any]:
 
 def get_parser() -> ArgumentParser:
     """Get the argument parser."""
+    config = load_config_file()
+    
     parser = ArgumentParser(
-        prog="toml-sort",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Toml sort: a sorting utility for toml files.",
-        epilog="""\
-Examples:
-
-  - **Stdin -> Stdout**: cat input.toml | toml-sort
-  - **Disk -> Disk**: toml-sort -o output.toml input.toml
-  - **Linting**: toml-sort --check input.toml input2.toml input3.toml
-  - **Inplace Disk**: toml-sort --in-place input.toml input2.toml
-
-Return codes:
-
-  - 0 : success.
-  - 1 : errors were found
-
-Notes:
-
-  - You cannot redirect from a file to itself in Bash. POSIX shells process
-    redirections first, then execute commands. --in-place exists for this
-    reason
-""",
+        description="Toml Sort command line interface."
     )
+    
     parser.add_argument(
         "--version",
-        help="display version information and exit",
         action="store_true",
+        help="Show version and exit"
     )
-    parser.add_argument(
-        "-o",
-        "--output",
-        help=f"output filepath (default: '{STD_STREAM}')",
-        type=str,
-    )
-    parser.add_argument(
-        "-i",
-        "--in-place",
-        help="overwrite the original input file with changes",
-        action="store_true",
-    )
-    sort = parser.add_argument_group("sort", "change sorting behavior")
-    sort.add_argument(
-        "-I",
-        "--ignore-case",
-        help="ignore case when sorting",
-        action="store_true",
-    )
-    sort.add_argument(
-        "-a",
-        "--all",
-        help=(
-            "sort ALL keys. This implies sort table-keys, inline-tables and "
-            "inline arrays. (default: only sort non-inline 'tables and arrays "
-            "of tables')"
-        ),
-        action="store_true",
-    )
-    sort.add_argument(
-        "--no-sort-tables",
-        help=(
-            "Disables the default behavior of sorting tables and arrays of "
-            "tables by their header value. Setting this option will keep the "
-            "order of tables in the toml file the same."
-        ),
-        action="store_true",
-    )
-    sort.add_argument(
-        "--sort-table-keys",
-        help=(
-            "Sort the keys in tables and arrays of tables (excluding inline "
-            "tables and arrays)."
-        ),
-        action="store_true",
-    )
-    sort.add_argument(
-        "--sort-inline-tables",
-        help=("Sort inline tables."),
-        action="store_true",
-    )
-    sort.add_argument(
-        "--sort-inline-arrays",
-        help=("Sort inline arrays."),
-        action="store_true",
-    )
-    comments = parser.add_argument_group(
-        "comments", "exclude comments from output"
-    )
-    comments.add_argument(
-        "--no-header",
-        help="Deprecated. See --no-header-comments",
-        action="store_true",
-    )
-    comments.add_argument(
-        "--no-comments",
-        help=(
-            "remove all comments. Implies no header, footer, inline, or "
-            "block comments"
-        ),
-        action="store_true",
-    )
-    comments.add_argument(
-        "--no-header-comments",
-        help="remove a document's leading comments",
-        action="store_true",
-    )
-    comments.add_argument(
-        "--no-footer-comments",
-        help="remove a document's trailing comments",
-        action="store_true",
-    )
-    comments.add_argument(
-        "--no-inline-comments",
-        help="remove a document's inline comments",
-        action="store_true",
-    )
-    comments.add_argument(
-        "--no-block-comments",
-        help="remove a document's block comments",
-        action="store_true",
-    )
-    formatting = parser.add_argument_group(
-        "formatting", "options to change output formatting"
-    )
-    formatting.add_argument(
-        "--spaces-before-inline-comment",
-        help=("the number of spaces before an inline comment (default: 1)"),
-        type=int,
-        choices=range(1, 5),
-        default=1,
-    )
-    formatting.add_argument(
-        "--spaces-indent-inline-array",
-        help=(
-            "the number of spaces to indent a multiline inline array "
-            "(default: 2)"
-        ),
-        type=int,
-        choices=[2, 4, 6, 8],
-        default=2,
-    )
-    formatting.add_argument(
-        "--trailing-comma-inline-array",
-        help="add trailing comma to the last item in a multiline inline array",
-        action="store_true",
-    )
-    parser.add_argument(
-        "--check",
-        help=(
-            "silently check if an original file would be "
-            "changed by the formatter"
-        ),
-        action="store_true",
-    )
+    
     parser.add_argument(
         "filenames",
-        metavar="F",
-        help=(
-            f"filename(s) to be processed by toml-sort (default: {STD_STREAM})"
-        ),
-        type=str,
         nargs="*",
+        help="TOML files to sort"
     )
-    parser.set_defaults(**load_config_file())
+    
+    parser.add_argument(
+        "--output", "-o",
+        help="Output file (default: stdout)"
+    )
+    
+    parser.add_argument(
+        "--in-place", "-i",
+        action="store_true",
+        default=config.get("in_place", False),
+        help="Sort files in place"
+    )
+    
+    parser.add_argument(
+        "--check",
+        action="store_true", 
+        default=config.get("check", False),
+        help="Check if files are sorted"
+    )
+    
+    parser.add_argument(
+        "--all", "-a",
+        action="store_true",
+        default=config.get("all", False),
+        help="Sort all keys and arrays"
+    )
+    
+    parser.add_argument(
+        "--no-header",
+        action="store_true",
+        default=config.get("no_header", False),
+        help="Remove header comment"
+    )
+    
+    parser.add_argument(
+        "--no-comments",
+        action="store_true",
+        default=config.get("no_comments", False),
+        help="Remove all comments"
+    )
+    
+    parser.add_argument(
+        "--no-header-comments",
+        action="store_true",
+        default=config.get("no_header_comments", False),
+        help="Remove header comments"
+    )
+    
+    parser.add_argument(
+        "--no-footer-comments",
+        action="store_true",
+        default=config.get("no_footer_comments", False),
+        help="Remove footer comments"
+    )
+    
+    parser.add_argument(
+        "--no-inline-comments",
+        action="store_true",
+        default=config.get("no_inline_comments", False),
+        help="Remove inline comments"
+    )
+    
+    parser.add_argument(
+        "--no-block-comments",
+        action="store_true",
+        default=config.get("no_block_comments", False),
+        help="Remove block comments"
+    )
+    
+    parser.add_argument(
+        "--ignore-case",
+        action="store_true",
+        default=config.get("ignore_case", False),
+        help="Ignore case when sorting"
+    )
+    
+    parser.add_argument(
+        "--no-sort-tables",
+        action="store_true",
+        default=config.get("no_sort_tables", False),
+        help="Do not sort tables"
+    )
+    
+    parser.add_argument(
+        "--sort-table-keys",
+        action="store_true",
+        default=config.get("sort_table_keys", False),
+        help="Sort table keys"
+    )
+    
+    parser.add_argument(
+        "--sort-inline-tables",
+        action="store_true",
+        default=config.get("sort_inline_tables", False),
+        help="Sort inline tables"
+    )
+    
+    parser.add_argument(
+        "--sort-inline-arrays",
+        action="store_true",
+        default=config.get("sort_inline_arrays", False),
+        help="Sort inline arrays"
+    )
+    
+    parser.add_argument(
+        "--spaces-before-inline-comment",
+        type=int,
+        default=config.get("spaces_before_inline_comment", 2),
+        help="Number of spaces before inline comments"
+    )
+    
+    parser.add_argument(
+        "--spaces-indent-inline-array",
+        type=int,
+        default=config.get("spaces_indent_inline_array", 2),
+        help="Number of spaces to indent inline arrays"
+    )
+    
+    parser.add_argument(
+        "--trailing-comma-inline-array",
+        action="store_true",
+        default=config.get("trailing_comma_inline_array", False),
+        help="Add trailing comma to inline arrays"
+    )
+    
     return parser
 
 
