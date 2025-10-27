@@ -254,6 +254,8 @@ class TomlSort:
                 array_item.comma = Whitespace(comma)
                 if array_item.comment is not None:
                     if self.comment_config.inline:
+                        array_item.comment = None
+                    else:
                         array_item.comment.trivia.comment = format_comment(
                             array_item.comment.trivia.comment
                         )
@@ -261,8 +263,6 @@ class TomlSort:
                             " "
                             * self.format_config.spaces_before_inline_comment
                         )
-                    else:
-                        array_item.comment = None
                 new_array_items.append((array_item, comments))
                 comments = []
                 array_item.value = self.sort_item(
