@@ -195,6 +195,79 @@ class FormattingConfiguration:
 class TomlSort:
     """API to manage sorting toml files."""
 
+    def write_header_comment(
+        self,
+        from_doc_body: List[Tuple[Optional[Key], Item]],
+        to_doc: TOMLDocument,
+    ) -> None:
+        """Write header comment from the FROM doc to the TO doc.
+
+        Only writes comments / whitespace from the beginning of a TOML
+        document.
+        """
+        for _, value in from_doc_body:
+            if isinstance(value, Comment):
+                spaces = self.format_config.spaces_before_inline_comment
+                value = normalize_trivia(
+                    value,
+                    comment_spaces=spaces,
+                )
+                to_doc.add(value)
+            else:
+                to_doc.add(ws("\n"))
+                return
+
+    def key_sort_func(self, value: TomlSortItem) -> str:
+        """Sort function that looks at TomlSortItems keys, respecting the
+        configured value for ignore_case."""
+        key = value.key.key
+        if self.sort_config.ignore_case:
+            key = key.lower()
+        return key
+
+    def sorted_children_table(
+        self, parent: List[TomlSortItem]
+    ) -> Iterable[TomlSortItem]:
+        """Get the sorted children of a table."""
+        tables = coalesce_tables(
+            item for item in parent if isinstance(item.value, (Table, AoT))
+        )
+        non_tables = self.sort_items(
+            [
+                item
+                for item in parent
+                if not isinstance(item.value, (Table, AoT))
+            ]
+        )
+        non_tables_final = (
+            sorted(non_tables, key=self.key_sort_func)
+            if self.sort_config.table_keys
+            else non_tables
+        )
+        tables_final = (
+            sorted(tables, key=self.key_sort_func)
+            if self.sort_config.tables
+            else tables
+        )
+        return itertools.chain(non_tables_final, tables_final)
+
+    def array_sort_func(self, value: Tuple[_ArrayItemGroup, Any]) -> str:
+        """Sort function that operates on the .value member of an
+        ArrayItemGroup respects the class setting for ignore_case."""
+        if value[0].value is None:
+            return ""
+        ret = value[0].value.as_string()
+        if self.sort_config.ignore_case:
+            ret = ret.lower()
+        return ret
+
+    def sorted(self) -> str:
+        """Sort a TOML string."""
+        clean_toml = clean_toml_text(self.input_toml)
+        toml_doc = tomlkit.parse(clean_toml)
+        sorted_toml = self.toml_doc_sorted(toml_doc)
+        return clean_toml_text(tomlkit.dumps(sorted_toml)).strip() + "\n"
+
     def __init__(
         self,
         input_toml: str,
@@ -216,6 +289,63 @@ class TomlSort:
         if format_config is None:
             format_config = FormattingConfiguration()
         self.format_config = format_config
+
+    def toml_doc_sorted(self, original: TOMLDocument) -> TOMLDocument:
+        """Sort a TOMLDocument."""
+        sorted_document = TOMLDocument(parsed=True)
+
+        if self.comment_config.header:
+            self.write_header_comment(original.body[1:], sorted_document)
+
+        items, footer_comment = self.body_to_tomlsortitems(original.body)
+
+        for item in self.sorted_children_table(items):
+            attach_comments(item, sorted_document)
+            sorted_document.add(
+                item.key, self.toml_elements_sorted(item, sorted_document)
+            )
+
+        if self.comment_config.footer and footer_comment:
+            sorted_document.add(Whitespace("\n"))
+            for comment in footer_comment:
+                sorted_document.add(comment)
+
+        return sorted_document
+
+    @staticmethod
+    def format_key(key: Key) -> Key:
+        """
+        Format a key, removing any extra whitespace, and making sure that it
+        will be formatted like: key = value with one space on either side of
+        the equal sign.
+        """
+        key.sep = " = "
+        key._original = (  # pylint: disable=protected-access
+            key.as_string().strip()
+        )
+        return key
+
+    @staticmethod
+    def table_previous_item(parent_table, grandparent):
+        """Finds the previous item that we should attach a comment to, in the
+        case where the previous item is a table.
+
+        This take into account that a table may be a super table.
+        """
+        if parent_table.is_super_table():
+            if len(parent_table) == 0:
+                previous_item = grandparent
+            else:
+                last_item = parent_table.value.last_item()
+                if last_item is None or not isinstance(last_item, Table):
+                    type_str = str(type(last_item))
+                    raise TypeError(
+                        f"Unexpected type {type_str}, cannot insert comment."
+                    )
+                previous_item = last_item
+        else:
+            previous_item = parent_table
+        return previous_item
 
     def sort_array(self, array: Array, indent_depth: int = 0) -> Array:
         """Sort and format an inline array item while preserving comments."""
@@ -301,6 +431,97 @@ class TomlSort:
         )
         return array
 
+    def toml_elements_sorted(
+        self, original: TomlSortItem, parent: Table | TOMLDocument
+    ) -> Item:
+        """Returns a sorted item, recursing collections to their base."""
+        if original.is_table:
+            new_table = original.table
+
+            for item in self.sorted_children_table(original.children):
+                previous_item = self.table_previous_item(new_table, parent)
+                attach_comments(item, previous_item)
+                new_table.add(
+                    item.key, self.toml_elements_sorted(item, previous_item)
+                )
+            return new_table
+
+        if original.is_aot:
+            new_aot = normalize_trivia(
+                original.aot,
+                self.comment_config.inline,
+                self.format_config.spaces_before_inline_comment,
+            )
+            for table in original.children:
+                previous_item = next(iter(new_aot), parent)
+                attach_comments(table, previous_item)
+                new_aot.append(
+                    self.toml_elements_sorted(
+                        table, next(iter(new_aot), previous_item)
+                    )
+                )
+
+            return new_aot
+
+        return original.value
+
+    def aot_to_tomlsortitem(
+        self, comments: List[Comment], key: Key, value: AoT
+    ) -> Tuple[List[Comment], TomlSortItem]:
+        """Turn an AoT into a TomlSortItem, recursing down through its
+        collections and attaching all the comments to the correct items."""
+        new_aot = AoT([], parsed=True)
+        children = []
+        for table in value.body:
+            [first_child], trailing_comments = self.body_to_tomlsortitems(
+                [(key, table)]
+            )
+            first_child.attached_comments = comments
+            comments = trailing_comments
+            children.append(first_child)
+        item = TomlSortItem(key, new_aot, children=children)
+        return comments, item
+
+    def table_to_tomlsortitem(
+        self, comments: List[Comment], key: Key, value: Table
+    ) -> Tuple[List[Comment], TomlSortItem]:
+        """Turn a table into a TomlSortItem, recursing down through its
+        collections and attaching all the comments to the correct items."""
+        children, trailing_comments = self.body_to_tomlsortitems(
+            value.value.body
+        )
+        new_table = Table(
+            Container(parsed=True),
+            trivia=value.trivia,
+            is_aot_element=value.is_aot_element(),
+            is_super_table=value.is_super_table(),
+        )
+        if not value.is_super_table():
+            new_table.trivia.indent = "\n"
+
+        first_child = next(iter(children), None)
+
+        # If the first child of this item is an AoT, we want the
+        # comment to be attached to the first table within the AoT,
+        # rather than the parent AoT object
+        if first_child and first_child.is_aot:
+            first_child.children[0].attached_comments = comments
+            comments = []
+
+        # If this item is a super table we want to walk down
+        # the tree and attach the comment to the first non-super table.
+        if value.is_super_table():
+            child_table = children[0]
+            while child_table.is_super_table:
+                child_table = child_table.children[0]
+
+            child_table.attached_comments = comments
+            comments = []
+
+        item = TomlSortItem(key, new_table, comments, children)
+        comments = trailing_comments
+        return comments, item
+
     def sort_item(self, item: Item, indent_depth: int = 0) -> Item:
         """Sort an item, recursing down if the item is an inline table or
         array."""
@@ -338,19 +559,6 @@ class TomlSort:
         )
         return new_table
 
-    @staticmethod
-    def format_key(key: Key) -> Key:
-        """
-        Format a key, removing any extra whitespace, and making sure that it
-        will be formatted like: key = value with one space on either side of
-        the equal sign.
-        """
-        key.sep = " = "
-        key._original = (  # pylint: disable=protected-access
-            key.as_string().strip()
-        )
-        return key
-
     def sort_items(
         self, items: Iterable[TomlSortItem]
     ) -> Iterable[TomlSortItem]:
@@ -360,128 +568,6 @@ class TomlSort:
             item.key = self.format_key(item.key)
             item.value = self.sort_item(item.value)
         return items
-
-    def key_sort_func(self, value: TomlSortItem) -> str:
-        """Sort function that looks at TomlSortItems keys, respecting the
-        configured value for ignore_case."""
-        key = value.key.key
-        if self.sort_config.ignore_case:
-            key = key.lower()
-        return key
-
-    def array_sort_func(self, value: Tuple[_ArrayItemGroup, Any]) -> str:
-        """Sort function that operates on the .value member of an
-        ArrayItemGroup respects the class setting for ignore_case."""
-        if value[0].value is None:
-            return ""
-        ret = value[0].value.as_string()
-        if self.sort_config.ignore_case:
-            ret = ret.lower()
-        return ret
-
-    def sorted_children_table(
-        self, parent: List[TomlSortItem]
-    ) -> Iterable[TomlSortItem]:
-        """Get the sorted children of a table."""
-        tables = coalesce_tables(
-            item for item in parent if isinstance(item.value, (Table, AoT))
-        )
-        non_tables = self.sort_items(
-            [
-                item
-                for item in parent
-                if not isinstance(item.value, (Table, AoT))
-            ]
-        )
-        non_tables_final = (
-            sorted(non_tables, key=self.key_sort_func)
-            if self.sort_config.table_keys
-            else non_tables
-        )
-        tables_final = (
-            sorted(tables, key=self.key_sort_func)
-            if self.sort_config.tables
-            else tables
-        )
-        return itertools.chain(non_tables_final, tables_final)
-
-    def write_header_comment(
-        self,
-        from_doc_body: List[Tuple[Optional[Key], Item]],
-        to_doc: TOMLDocument,
-    ) -> None:
-        """Write header comment from the FROM doc to the TO doc.
-
-        Only writes comments / whitespace from the beginning of a TOML
-        document.
-        """
-        for _, value in from_doc_body:
-            if isinstance(value, Comment):
-                spaces = self.format_config.spaces_before_inline_comment
-                value = normalize_trivia(
-                    value,
-                    comment_spaces=spaces,
-                )
-                to_doc.add(value)
-            else:
-                to_doc.add(ws("\n"))
-                return
-
-    def toml_elements_sorted(
-        self, original: TomlSortItem, parent: Table | TOMLDocument
-    ) -> Item:
-        """Returns a sorted item, recursing collections to their base."""
-        if original.is_table:
-            new_table = original.table
-
-            for item in self.sorted_children_table(original.children):
-                previous_item = self.table_previous_item(new_table, parent)
-                attach_comments(item, previous_item)
-                new_table.add(
-                    item.key, self.toml_elements_sorted(item, previous_item)
-                )
-            return new_table
-
-        if original.is_aot:
-            new_aot = normalize_trivia(
-                original.aot,
-                self.comment_config.inline,
-                self.format_config.spaces_before_inline_comment,
-            )
-            for table in original.children:
-                previous_item = next(iter(new_aot), parent)
-                attach_comments(table, previous_item)
-                new_aot.append(
-                    self.toml_elements_sorted(
-                        table, next(iter(new_aot), previous_item)
-                    )
-                )
-
-            return new_aot
-
-        return original.value
-
-    @staticmethod
-    def table_previous_item(parent_table, grandparent):
-        """Finds the previous item that we should attach a comment to, in the
-        case where the previous item is a table.
-
-        This take into account that a table may be a super table.
-        """
-        if parent_table.is_super_table():
-            if len(parent_table) == 0:
-                previous_item = grandparent
-            else:
-                last_item = parent_table.value.last_item()
-                if last_item is None or not isinstance(last_item, Table):
-                    type_str = str(type(last_item))
-                    raise TypeError(
-                        f"Unexpected type {type_str}, cannot insert comment."
-                    )
-                previous_item = last_item
-        else:
-            previous_item = parent_table
-        return previous_item
 
     def body_to_tomlsortitems(
         self, parent: List[Tuple[Optional[Key], Item]]
@@ -549,89 +635,3 @@ class TomlSort:
             items.append(item)
 
         return items, comments
-
-    def aot_to_tomlsortitem(
-        self, comments: List[Comment], key: Key, value: AoT
-    ) -> Tuple[List[Comment], TomlSortItem]:
-        """Turn an AoT into a TomlSortItem, recursing down through its
-        collections and attaching all the comments to the correct items."""
-        new_aot = AoT([], parsed=True)
-        children = []
-        for table in value.body:
-            [first_child], trailing_comments = self.body_to_tomlsortitems(
-                [(key, table)]
-            )
-            first_child.attached_comments = comments
-            comments = trailing_comments
-            children.append(first_child)
-        item = TomlSortItem(key, new_aot, children=children)
-        return comments, item
-
-    def table_to_tomlsortitem(
-        self, comments: List[Comment], key: Key, value: Table
-    ) -> Tuple[List[Comment], TomlSortItem]:
-        """Turn a table into a TomlSortItem, recursing down through its
-        collections and attaching all the comments to the correct items."""
-        children, trailing_comments = self.body_to_tomlsortitems(
-            value.value.body
-        )
-        new_table = Table(
-            Container(parsed=True),
-            trivia=value.trivia,
-            is_aot_element=value.is_aot_element(),
-            is_super_table=value.is_super_table(),
-        )
-        if not value.is_super_table():
-            new_table.trivia.indent = "\n"
-
-        first_child = next(iter(children), None)
-
-        # If the first child of this item is an AoT, we want the
-        # comment to be attached to the first table within the AoT,
-        # rather than the parent AoT object
-        if first_child and first_child.is_aot:
-            first_child.children[0].attached_comments = comments
-            comments = []
-
-        # If this item is a super table we want to walk down
-        # the tree and attach the comment to the first non-super table.
-        if value.is_super_table():
-            child_table = children[0]
-            while child_table.is_super_table:
-                child_table = child_table.children[0]
-
-            child_table.attached_comments = comments
-            comments = []
-
-        item = TomlSortItem(key, new_table, comments, children)
-        comments = trailing_comments
-        return comments, item
-
-    def toml_doc_sorted(self, original: TOMLDocument) -> TOMLDocument:
-        """Sort a TOMLDocument."""
-        sorted_document = TOMLDocument(parsed=True)
-
-        if self.comment_config.header:
-            self.write_header_comment(original.body[1:], sorted_document)
-
-        items, footer_comment = self.body_to_tomlsortitems(original.body)
-
-        for item in self.sorted_children_table(items):
-            attach_comments(item, sorted_document)
-            sorted_document.add(
-                item.key, self.toml_elements_sorted(item, sorted_document)
-            )
-
-        if self.comment_config.footer and footer_comment:
-            sorted_document.add(Whitespace("\n"))
-            for comment in footer_comment:
-                sorted_document.add(comment)
-
-        return sorted_document
-
-    def sorted(self) -> str:
-        """Sort a TOML string."""
-        clean_toml = clean_toml_text(self.input_toml)
-        toml_doc = tomlkit.parse(clean_toml)
-        sorted_toml = self.toml_doc_sorted(toml_doc)
-        return clean_toml_text(tomlkit.dumps(sorted_toml)).strip() + "\n"
