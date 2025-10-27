@@ -97,17 +97,6 @@ def coalesce_tables(
 ) -> Iterable[TomlSortItem]:
     """Merge any duplicate keys that exist in an iterable of TomlSortItem."""
     coalesced = {}
-    for table in tables:
-        if table.key not in coalesced:
-            coalesced[table.key] = table
-        else:
-            existing = coalesced[table.key]
-            existing.children.extend(table.children)
-            existing.attached_comments.extend(table.attached_comments)
-
-            if isinstance(existing.value, Table):
-                if existing.value.is_super_table():
-                    existing.value = table.value
 
     return coalesced.values()
 
