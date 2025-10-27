@@ -567,45 +567,19 @@ class TomlSort:
         item = TomlSortItem(key, new_aot, children=children)
         return comments, item
 
-    def table_to_tomlsortitem(
-        self, comments: List[Comment], key: Key, value: Table
-    ) -> Tuple[List[Comment], TomlSortItem]:
+    def table_to_tomlsortitem(self, comments: List[Comment], key: Key, value: Table
+        ) ->Tuple[List[Comment], TomlSortItem]:
         """Turn a table into a TomlSortItem, recursing down through its
         collections and attaching all the comments to the correct items."""
-        children, trailing_comments = self.body_to_tomlsortitems(
-            value.value.body
-        )
         new_table = Table(
             Container(parsed=True),
             trivia=value.trivia,
             is_aot_element=value.is_aot_element(),
             is_super_table=value.is_super_table(),
         )
-        if not value.is_super_table():
-            new_table.trivia.indent = "\n"
-
-        first_child = next(iter(children), None)
-
-        # If the first child of this item is an AoT, we want the
-        # comment to be attached to the first table within the AoT,
-        # rather than the parent AoT object
-        if first_child and first_child.is_aot:
-            first_child.children[0].attached_comments = comments
-            comments = []
-
-        # If this item is a super table we want to walk down
-        # the tree and attach the comment to the first non-super table.
-        if value.is_super_table():
-            child_table = children[0]
-            while child_table.is_super_table:
-                child_table = child_table.children[0]
-
-            child_table.attached_comments = comments
-            comments = []
-
+        children, trailing_comments = self.body_to_tomlsortitems(value.value.body)
         item = TomlSortItem(key, new_table, comments, children)
-        comments = trailing_comments
-        return comments, item
+        return trailing_comments, item
 
     def toml_doc_sorted(self, original: TOMLDocument) -> TOMLDocument:
         """Sort a TOMLDocument."""
