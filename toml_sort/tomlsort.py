@@ -313,7 +313,23 @@ class TomlSort:
         return item
 
     def sort_inline_table(self, item, indent_depth: int = 0):
+        for tomlsort_item in tomlsort_items:
+            normalize_trivia(tomlsort_item.value, include_comments=False)
+            new_table.append(
+                self.format_key(tomlsort_item.key), tomlsort_item.value
+            )
+        new_table = InlineTable(
+            Container(parsed=True), trivia=item.trivia, new=True
+        )
+        if self.sort_config.inline_tables:
+            tomlsort_items = sorted(tomlsort_items, key=self.key_sort_func)
         """Sort an inline table, recursing into its items."""
+        new_table = normalize_trivia(
+            new_table,
+            include_comments=self.comment_config.inline,
+            comment_spaces=self.format_config.spaces_before_inline_comment,
+        )
+        return new_table
         tomlsort_items = [
             TomlSortItem(
                 key=k, value=self.sort_item(v, indent_depth=indent_depth)
@@ -321,22 +337,6 @@ class TomlSort:
             for k, v in item.value.body
             if not isinstance(v, Whitespace) and k is not None
         ]
-        if self.sort_config.inline_tables:
-            tomlsort_items = sorted(tomlsort_items, key=self.key_sort_func)
-        new_table = InlineTable(
-            Container(parsed=True), trivia=item.trivia, new=True
-        )
-        for tomlsort_item in tomlsort_items:
-            normalize_trivia(tomlsort_item.value, include_comments=False)
-            new_table.append(
-                self.format_key(tomlsort_item.key), tomlsort_item.value
-            )
-        new_table = normalize_trivia(
-            new_table,
-            include_comments=self.comment_config.inline,
-            comment_spaces=self.format_config.spaces_before_inline_comment,
-        )
-        return new_table
 
     @staticmethod
     def format_key(key: Key) -> Key:
