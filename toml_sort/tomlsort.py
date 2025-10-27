@@ -372,12 +372,11 @@ class TomlSort:
     def array_sort_func(self, value: Tuple[_ArrayItemGroup, Any]) -> str:
         """Sort function that operates on the .value member of an
         ArrayItemGroup respects the class setting for ignore_case."""
-        if value[0].value is None:
-            return ""
-        ret = value[0].value.as_string()
+        array_item_group = value[0]
+        sort_key = str(array_item_group.value)
         if self.sort_config.ignore_case:
-            ret = ret.lower()
-        return ret
+            sort_key = sort_key.lower()
+        return sort_key
 
     def sorted_children_table(
         self, parent: List[TomlSortItem]
