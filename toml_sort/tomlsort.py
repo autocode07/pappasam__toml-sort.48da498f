@@ -326,11 +326,6 @@ class TomlSort:
         new_table = InlineTable(
             Container(parsed=True), trivia=item.trivia, new=True
         )
-        for tomlsort_item in tomlsort_items:
-            normalize_trivia(tomlsort_item.value, include_comments=False)
-            new_table.append(
-                self.format_key(tomlsort_item.key), tomlsort_item.value
-            )
         new_table = normalize_trivia(
             new_table,
             include_comments=self.comment_config.inline,
