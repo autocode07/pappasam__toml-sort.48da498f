@@ -290,84 +290,92 @@ Notes:
     return parser
 
 
-def cli(  # pylint: disable=too-many-branches
-    arguments: Optional[List[str]] = None,
-) -> None:
+def cli(arguments: Optional[List[str]]=None) ->None:
     """Toml sort cli implementation."""
-    args = get_parser().parse_args(args=arguments)  # strip command itself
+    parser = get_parser()
+    args = parser.parse_args(arguments)
+    
     if args.version:
         print(get_version())
-        sys.exit(0)
-
-    filenames_clean = args.filenames if args.filenames else (STD_STREAM,)
-    usage_errors = []
-
-    if len(filenames_clean) > 1:
-        if not (args.in_place or args.check):
-            usage_errors.append(
-                "'--check' or '--in-place' required if using 2+ FILENAME args"
+        return
+    
+    # Determine input files
+    filenames = args.filenames if args.filenames else [STD_STREAM]
+    
+    # Validate argument combinations
+    if args.output and len(filenames) > 1:
+        printerr("Cannot specify output file with multiple input files")
+        sys.exit(1)
+    
+    if args.output and args.in_place:
+        printerr("Cannot specify both --output and --in-place")
+        sys.exit(1)
+    
+    if args.in_place and STD_STREAM in filenames:
+        printerr("Cannot use --in-place with stdin")
+        sys.exit(1)
+    
+    # Handle deprecated --no-header flag
+    if args.no_header:
+        args.no_header_comments = True
+    
+    # Create configuration objects
+    sort_config = SortConfiguration(
+        sort_tables=not args.no_sort_tables,
+        sort_table_keys=args.sort_table_keys or args.all,
+        sort_inline_tables=args.sort_inline_tables or args.all,
+        sort_inline_arrays=args.sort_inline_arrays or args.all,
+        ignore_case=args.ignore_case,
+    )
+    
+    comment_config = CommentConfiguration(
+        header=not (args.no_comments or args.no_header_comments),
+        footer=not (args.no_comments or args.no_footer_comments),
+        inline=not (args.no_comments or args.no_inline_comments),
+        block=not (args.no_comments or args.no_block_comments),
+    )
+    
+    formatting_config = FormattingConfiguration(
+        spaces_before_inline_comment=args.spaces_before_inline_comment,
+        spaces_indent_inline_array=args.spaces_indent_inline_array,
+        trailing_comma_inline_array=args.trailing_comma_inline_array,
+    )
+    
+    # Process files
+    exit_code = 0
+    
+    for filename in filenames:
+        try:
+            content = read_file(filename)
+            
+            # Create TomlSort instance and sort
+            toml_sort = TomlSort(
+                input_toml=content,
+                sort_config=sort_config,
+                comment_config=comment_config,
+                formatting_config=formatting_config,
             )
-        if args.output is not None:
-            usage_errors.append("'--output' not allowed with 2+ FILENAME args")
-    if args.in_place and STD_STREAM in filenames_clean:
-        usage_errors.append(
-            f"'--in-place' not allowed with stdin FILENAME '{STD_STREAM}'"
-        )
-    if args.in_place and args.output is not None:
-        usage_errors.append(
-            "'--output' and '--in-place' cannot be used together"
-        )
-
-    if usage_errors:
-        printerr("Usage error(s):")
-        for errno, usage_error in enumerate(usage_errors):
-            printerr(f"{errno + 1}. {usage_error}")
-        sys.exit(1)
-
-    output_clean = args.output if args.output is not None else STD_STREAM
-    check_failures = []
-
-    for filename in filenames_clean:
-        original_toml = read_file(filename)
-        sorted_toml = TomlSort(
-            input_toml=original_toml,
-            comment_config=CommentConfiguration(
-                header=not bool(
-                    args.no_header
-                    or args.no_header_comments
-                    or args.no_comments
-                ),
-                footer=not bool(args.no_footer_comments or args.no_comments),
-                block=not bool(args.no_block_comments or args.no_comments),
-                inline=not bool(args.no_inline_comments or args.no_comments),
-            ),
-            sort_config=SortConfiguration(
-                ignore_case=args.ignore_case,
-                tables=not bool(args.no_sort_tables),
-                table_keys=bool(args.sort_table_keys or args.all),
-                inline_tables=bool(args.sort_inline_tables or args.all),
-                inline_arrays=bool(args.sort_inline_arrays or args.all),
-            ),
-            format_config=FormattingConfiguration(
-                spaces_before_inline_comment=args.spaces_before_inline_comment,
-                spaces_indent_inline_array=args.spaces_indent_inline_array,
-                trailing_comma_inline_array=args.trailing_comma_inline_array,
-            ),
-        ).sorted()
-        if args.check:
-            if original_toml != sorted_toml:
-                check_failures.append(filename)
-        elif args.in_place:
-            write_file(filename, sorted_toml)
-        elif len(filenames_clean) == 1:
-            write_file(output_clean, sorted_toml)
-        else:
-            printerr("Uncaught error. Please submit GitHub issue:")
-            printerr("<https://github.com/pappasam/toml-sort/issues>")
-            sys.exit(1)
-
-    if args.check and check_failures:
-        printerr(f"{len(check_failures)} check failure(s):")
-        for check_failure in check_failures:
-            printerr(f"  - {check_failure}")
-        sys.exit(1)
+            
+            sorted_content = toml_sort.toml_doc
+            
+            if args.check:
+                if content != sorted_content:
+                    printerr(f"would reformat {filename}")
+                    exit_code = 1
+            else:
+                # Determine output destination
+                if args.in_place:
+                    output_path = filename
+                elif args.output:
+                    output_path = args.output
+                else:
+                    output_path = STD_STREAM
+                
+                write_file(output_path, sorted_content)
+                
+        except Exception as e:
+            printerr(f"Error processing {filename}: {e}")
+            exit_code = 1
+    
+    if exit_code != 0:
+        sys.exit(exit_code)
