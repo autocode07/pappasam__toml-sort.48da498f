@@ -123,7 +123,7 @@ class TomlSortItem:
     children: List[TomlSortItem] = field(default_factory=list)
 
     @property
-    def is_table(self) -> bool:
+    def is_table(self) ->bool:
         """Returns true if the Item inside this TomlSortItem is a Table."""
         return isinstance(self.value, Table)
 
