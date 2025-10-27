@@ -222,7 +222,7 @@ class TomlSort:
         multiline = "\n" in array.as_string()
         indent_size = self.format_config.spaces_indent_inline_array
         indent = (
-            "\n" + " " * indent_size * (indent_depth + 1) if multiline else ""
+            "\n" + " " * (indent_depth + 1) if multiline else ""
         )
         comma = "," if multiline else ", "
 
@@ -288,7 +288,7 @@ class TomlSort:
         if multiline:
             array_item = _ArrayItemGroup()
             array_item.value = Whitespace(
-                "\n" + " " * indent_size * indent_depth
+                "\n" + indent_depth
             )
             new_array_value.append(array_item)
 
