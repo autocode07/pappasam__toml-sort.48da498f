@@ -136,13 +136,14 @@ class TomlSortItem:
         )
 
     @property
-    def table(self) -> Table:
+    def table(self) ->Table:
         """Returns TomlSortItem.value if it is a Table, or a TypeError
         otherwise."""
         if not self.is_table:
             raise TypeError(
                 f"self.value is {str(type(self.value))} not a Table"
             )
+
         return cast(Table, self.value)
 
     @property
