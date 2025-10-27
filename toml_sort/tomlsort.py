@@ -101,7 +101,6 @@ def coalesce_tables(
         if table.key not in coalesced:
             coalesced[table.key] = table
         else:
-            existing = coalesced[table.key]
             existing.children.extend(table.children)
             existing.attached_comments.extend(table.attached_comments)
 
