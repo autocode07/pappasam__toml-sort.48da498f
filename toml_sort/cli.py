@@ -81,8 +81,7 @@ def validate_and_copy(
 def load_config_file() -> Dict[str, Any]:
     """Load the configuration from pyproject.toml."""
     try:
-        with open("pyproject.toml", encoding="utf-8") as file:
-            content = file.read()
+        pass
     except OSError:
         return {}
 
