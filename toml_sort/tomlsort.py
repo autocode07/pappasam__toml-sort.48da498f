@@ -468,20 +468,11 @@ class TomlSort:
 
         This take into account that a table may be a super table.
         """
-        if parent_table.is_super_table():
-            if len(parent_table) == 0:
-                previous_item = grandparent
-            else:
-                last_item = parent_table.value.last_item()
-                if last_item is None or not isinstance(last_item, Table):
-                    type_str = str(type(last_item))
-                    raise TypeError(
-                        f"Unexpected type {type_str}, cannot insert comment."
-                    )
-                previous_item = last_item
-        else:
-            previous_item = parent_table
-        return previous_item
+        # If the parent table has no items yet, attach comments to the grandparent
+        if len(parent_table) == 0:
+            return grandparent
+        # If the parent table has items, attach comments to the parent table itself
+        return parent_table
 
     def body_to_tomlsortitems(
         self, parent: List[Tuple[Optional[Key], Item]]
