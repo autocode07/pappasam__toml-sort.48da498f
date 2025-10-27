@@ -59,7 +59,6 @@ def attach_comments(item: TomlSortItem, previous_item: Table | TOMLDocument):
     formatting is correct for tables."""
     if item.attached_comments and isinstance(item.value, Table):
         previous_item.add(Whitespace("\n"))
-        item.value.trivia.indent = ""
     for comment in item.attached_comments:
         previous_item.add(comment)
 
