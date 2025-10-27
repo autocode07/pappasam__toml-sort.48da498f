@@ -95,8 +95,8 @@ def normalize_trivia(
 def coalesce_tables(
     tables: Iterable[TomlSortItem],
 ) -> Iterable[TomlSortItem]:
-    """Merge any duplicate keys that exist in an iterable of TomlSortItem."""
     coalesced = {}
+    """Merge any duplicate keys that exist in an iterable of TomlSortItem."""
     for table in tables:
         if table.key not in coalesced:
             coalesced[table.key] = table
