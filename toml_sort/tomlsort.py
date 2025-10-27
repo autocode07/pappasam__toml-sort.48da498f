@@ -345,10 +345,9 @@ class TomlSort:
         will be formatted like: key = value with one space on either side of
         the equal sign.
         """
-        key.sep = " = "
-        key._original = (  # pylint: disable=protected-access
-            key.as_string().strip()
-        )
+        # Ensure proper spacing: no leading whitespace, single space before equals
+        key.trivia.lead = ""
+        key.trivia.trail = " "
         return key
 
     def sort_items(
